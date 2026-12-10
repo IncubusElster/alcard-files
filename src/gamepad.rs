@@ -17,6 +17,8 @@ impl Gamepads {
     pub fn new() -> Option<Self> {
         // Wayland owns the application window. The caller checks its actual keyboard focus.
         sdl2::hint::set("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1");
+        // SDL only owns controllers. Leave process shutdown to the session manager.
+        sdl2::hint::set("SDL_NO_SIGNAL_HANDLERS", "1");
         let sdl = sdl2::init().ok()?;
         Some(Self {
             subsystem: sdl.game_controller().ok()?,
