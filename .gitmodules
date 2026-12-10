@@ -1,0 +1,3 @@
+[submodule "vendor/alcairn-libs"]
+	path = vendor/alcairn-libs
+	url = https://github.com/IncubusElster/alcairn-libs.git

@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+mod browser;
+mod gamepad;
+mod pane;
+mod render;
+mod transfer;
+mod window;
+
+fn main() -> browser::Result {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--help" || a == "-h") {
+        println!("alcard-files [DIRECTORY]");
+        return Ok(());
+    }
+    if args.len() > 1 {
+        return Err("Usage: alcard-files [DIRECTORY]".into());
+    }
+    let initial = args.first().map(std::fs::canonicalize).transpose()?;
+    window::run(initial.as_deref())
+}
+
+#[cfg(test)]
+mod tests;

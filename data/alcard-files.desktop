@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Name[ru]=Файлы
+Name[es]=Archivos
+Comment=Browse and manage files
+Comment[ru]=Просмотр файлов и управление ими
+Comment[es]=Explorar y gestionar archivos
+Exec=alcard-files %f
+TryExec=alcard-files
+Icon=system-file-manager
+Terminal=false
+Categories=System;FileTools;FileManager;
+MimeType=inode/directory;
+StartupWMClass=alcard-files
