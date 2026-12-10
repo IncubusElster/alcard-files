@@ -12,11 +12,10 @@ exclude = ["vendor/alcairn-libs"]
 
 [dependencies]
 alcard-l10n = { path = "vendor/alcairn-libs/rust/crates/alcard-l10n" }
-alcard-ui = { path = "vendor/alcairn-libs/rust/crates/alcard-ui" }
+alcard-ui = { path = "vendor/alcairn-libs/rust/crates/alcard-ui", features = ["gamepad"] }
 smithay-client-toolkit = { version = "=0.21.1", default-features = false, features = ["calloop", "xkbcommon"] }
 tiny-skia = { version = "=0.12.0", default-features = false, features = ["std", "simd"] }
 wayland-client = "0.31.15"
-sdl2 = "0.38"
 gio = { version = "0.22", features = ["v2_66"] }
 trash = { version = "5", default-features = false, features = ["freedesktop", "jiff"] }
 tempfile = "3"

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use crate::{
     browser::{Browser, Key},
-    gamepad, render,
+    render,
 };
+use alcard_ui::gamepad::{Gamepads, Input, PadButton};
 use alcard_ui::preferences::{ConfigSource, Overrides};
 use alcard_ui::shm::Buffers;
 use smithay_client_toolkit::{
@@ -97,11 +98,11 @@ pub fn run(initial: Option<&std::path::Path>) -> Result<(), Box<dyn Error>> {
         dirty: true,
     };
     let mut image = Pixmap::new(320, 152).unwrap();
-    let mut pads = gamepad::Gamepads::new();
+    let mut pads = Gamepads::new();
     let mut theme_check = std::time::Instant::now();
     while !state.browser.exit {
         let timeout = if state.browser.job.is_some()
-            || (state.focused && pads.as_ref().is_some_and(gamepad::Gamepads::connected))
+            || (state.focused && pads.as_ref().is_some_and(Gamepads::connected))
         {
             80
         } else {
@@ -111,7 +112,17 @@ pub fn run(initial: Option<&std::path::Path>) -> Result<(), Box<dyn Error>> {
         if let Some(pads) = &mut pads {
             for key in pads.poll() {
                 if state.focused && !state.browser.editing() {
-                    state.input(key);
+                    state.input(match key {
+                        Input::Soft(PadButton::A) => Key::Soft(0),
+                        Input::Soft(PadButton::X) => Key::Soft(1),
+                        Input::Soft(PadButton::Share) => Key::Soft(2),
+                        Input::Soft(PadButton::Y) => Key::Soft(3),
+                        Input::Soft(PadButton::B) => Key::Soft(4),
+                        Input::Up => Key::Up,
+                        Input::Down => Key::Down,
+                        Input::Left => Key::Left,
+                        Input::Right => Key::Right,
+                    });
                 }
             }
         }

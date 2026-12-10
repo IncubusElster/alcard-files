@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 mod browser;
-mod gamepad;
 mod pane;
 mod render;
 mod transfer;
