@@ -34,7 +34,9 @@ Each folder becomes a temporary ZIP including hidden files. ZIP entries use stor
 
 While sending, **4** hides the progress view. Reopen it with **6** or **Bluetooth transfer** in actions. **8** cancels outstanding work. On a transfer error **4** retries that file and **5** skips it. Completed files stay on the receiver. This implementation only sends files.
 
-The Alpine runtime needs BlueZ, a session bus and `bluez-obexd`. The session bus activates the OBEX service on demand. The shared `alcard-bluetooth` crate handles BlueZ and pairing. `alcard-share` owns the archive and queue. With dbus-run-session available, run `cargo test --locked -- --include-ignored` to exercise the Files workflow against simulated system and OBEX services. This does not verify a physical adapter.
+After confirmation, Files prefers the recipient's advertised RFCOMM channel for Object Push. This can reduce throughput but avoids a controller reset seen on Cardputer Zero during large transfers. If no channel is available or BlueZ reports a failed connection, BlueZ chooses the transport. Once a file starts, only an explicit Retry sends it again.
+
+The Alpine runtime needs BlueZ, a session bus, `bluez-libs` and `bluez-obexd`. The package compiles `vendor/alcairn-libs/rust/crates/alcard-bluetooth/tools/opp-channel.c` with `bluez-dev` and installs the unprivileged SDP helper in `/usr/libexec/alcard/opp-channel`. Without this helper, source builds use BlueZ defaults. The session bus activates the OBEX service on demand. The shared `alcard-bluetooth` crate handles BlueZ and pairing. `alcard-share` owns the archive and queue. With dbus-run-session available, run `cargo test --locked -- --include-ignored` to exercise the Files workflow against simulated system and OBEX services. This does not verify a physical adapter.
 
 ## Build
 
