@@ -20,3 +20,9 @@ gio = { version = "0.22", features = ["v2_66"] }
 trash = { version = "5", default-features = false, features = ["freedesktop", "jiff"] }
 tempfile = "3"
 rustix = { version = "1", features = ["fs"] }
+alcard-bluetooth = { path = "vendor/alcairn-libs/rust/crates/alcard-bluetooth" }
+alcard-share = { path = "vendor/alcairn-libs/rust/crates/alcard-share" }
+zeroize = "1"
+
+[dev-dependencies]
+zbus = { version = "6.6", default-features = false, features = ["default-rt", "service", "object-manager"] }

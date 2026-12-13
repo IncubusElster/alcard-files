@@ -2,6 +2,7 @@
 mod browser;
 mod pane;
 mod render;
+mod share;
 mod transfer;
 mod window;
 

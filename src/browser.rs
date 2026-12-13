@@ -31,6 +31,7 @@ pub enum Key {
     Esc,
 }
 pub enum Action {
+    Share,
     Copy,
     Cut,
     Paste,
@@ -72,6 +73,7 @@ pub struct Browser {
     pub locale: Locale,
     pub status: String,
     pub job: Option<Job>,
+    pub share: Option<crate::share::Share>,
     pub exit: bool,
     pub hidden: bool,
     pub sort: Sort,
@@ -96,6 +98,7 @@ impl Browser {
             locale,
             status: String::new(),
             job: None,
+            share: None,
             exit: false,
             hidden: prefs.lines().any(|x| x == "hidden=true"),
             sort: if prefs.lines().any(|x| x == "sort=size") {
@@ -149,7 +152,20 @@ impl Browser {
         self.locale.text(en, ru, es)
     }
     pub fn editing(&self) -> bool {
-        matches!(self.dialog, Dialog::Edit(..))
+        matches!(self.dialog, Dialog::Edit(..)) || self.foreground().is_some_and(|s| s.editing())
+    }
+    pub fn foreground(&self) -> Option<&crate::share::Share> {
+        self.share.as_ref().filter(|s| !s.hidden)
+    }
+    pub fn request_close(&mut self) {
+        if self.job.is_some() {
+            return;
+        }
+        if let Some(share) = &mut self.share {
+            share.hidden = false;
+        } else {
+            self.exit = true;
+        }
     }
     fn msg(&mut self, text: impl Into<String>) {
         self.dialog = Dialog::Message(text.into(), 0);
@@ -161,6 +177,12 @@ impl Browser {
         &self.panes[self.tab.min(1)]
     }
     pub fn input(&mut self, key: Key) {
+        if let Some(share) = self.share.as_mut().filter(|s| !s.hidden) {
+            if share.input(key) {
+                self.share = None;
+            }
+            return;
+        }
         if let Err(e) = self.handle(key) {
             self.msg(e.to_string());
         }
@@ -288,7 +310,8 @@ impl Browser {
                         }
                     }
                     Key::Soft(1) => self.context(),
-                    Key::Soft(2) => self.act(Action::Paste)?,
+                    Key::Soft(2) if self.clip.is_some() => self.act(Action::Paste)?,
+                    Key::Soft(2) => self.act(Action::Share)?,
                     Key::Soft(3) => {
                         self.dialog = Dialog::Edit(
                             Edit::Search(p.query.clone(), p.selected_path()),
@@ -305,7 +328,7 @@ impl Browser {
                             self.panes[self.tab].filter(Some(&old));
                             self.status.clear();
                         } else {
-                            self.exit = true;
+                            self.request_close();
                         }
                     }
                     _ => navigate(&mut p.index, p.visible.len(), key),
@@ -383,6 +406,16 @@ impl Browser {
                 Action::Erase,
             );
         }
+        if self.share.is_some() {
+            add(
+                "Bluetooth transfer",
+                "Передача Bluetooth",
+                "Envío Bluetooth",
+                Action::Share,
+            );
+        } else if !paths.is_empty() {
+            add("Share…", "Поделиться…", "Compartir…", Action::Share);
+        }
         add("New folder", "Создать папку", "Nueva carpeta", Action::New);
         if p.multi {
             add(
@@ -415,6 +448,13 @@ impl Browser {
         let paths = self.pane().targets();
         let dir = self.pane().dir.clone();
         match action {
+            Action::Share => {
+                if let Some(existing) = &mut self.share {
+                    existing.hidden = false;
+                } else if !paths.is_empty() {
+                    self.share = Some(crate::share::Share::new(paths));
+                }
+            }
             Action::Go(path) => {
                 self.load(self.tab, &path)?;
                 self.status.clear();
@@ -702,7 +742,7 @@ impl Browser {
         self.job = Some(transfer::start(paths, task));
     }
     pub fn poll(&mut self) -> bool {
-        let mut dirty = false;
+        let mut dirty = self.share.as_mut().is_some_and(|s| s.poll());
         while let Some(event) = self.job.as_ref().and_then(|j| j.rx.try_recv().ok()) {
             dirty = true;
             match event {
@@ -777,6 +817,7 @@ impl Browser {
             }
         }
         if self.job.is_none()
+            && self.foreground().is_none()
             && self.tab < 2
             && matches!(self.dialog, Dialog::List)
             && self.checked.elapsed().as_secs() >= 1
@@ -802,7 +843,7 @@ pub fn flatpak(p: &Path) -> bool {
             .any(|ext| e.eq_ignore_ascii_case(ext))
     })
 }
-fn navigate(index: &mut usize, count: usize, key: Key) {
+pub(crate) fn navigate(index: &mut usize, count: usize, key: Key) {
     match key {
         Key::Up => *index = index.saturating_sub(1),
         Key::Down => *index = (*index + 1).min(count.saturating_sub(1)),

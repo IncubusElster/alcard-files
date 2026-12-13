@@ -23,7 +23,7 @@ fn tail(text: &str, n: usize) -> String {
         format!("…{}", text.chars().skip(len - n + 1).collect::<String>())
     }
 }
-fn clip(text: &str, n: usize) -> String {
+pub(crate) fn clip(text: &str, n: usize) -> String {
     if text.chars().count() <= n {
         text.into()
     } else {
@@ -49,6 +49,9 @@ where
 }
 pub fn paint(image: &mut Pixmap, b: &Browser, t: &Theme) {
     let l = b.locale;
+    if let Some(share) = b.foreground() {
+        return share.paint(image, l, t);
+    }
     image.fill(chrome::rgb(t.background));
     chrome::bar(image, (0, 0, 320, 17), t);
     let tabs = [
@@ -65,6 +68,13 @@ pub fn paint(image: &mut Pixmap, b: &Browser, t: &Theme) {
     }
     let mut keys = [""; 5];
     let mut status = b.status.clone();
+    if let Some(share) = b
+        .share
+        .as_ref()
+        .filter(|_| b.job.is_none() && matches!(b.dialog, Dialog::List))
+    {
+        status = share.compact(l);
+    }
     let footer = 136;
     let t_open = l.text("Open", "Открыть", "Abrir");
     let back = l.text("Back", "Назад", "Atrás");
@@ -187,6 +197,12 @@ pub fn paint(image: &mut Pixmap, b: &Browser, t: &Theme) {
                     },
                     if b.clip.is_some() {
                         l.text("Paste", "Встав.", "Pegar")
+                    } else if b.share.is_some() {
+                        "BT"
+                    } else if (p.multi && !p.marks.is_empty())
+                        || (!p.multi && p.selected().is_some())
+                    {
+                        l.text("Share", "Подел.", "Enviar")
                     } else {
                         ""
                     },
@@ -197,7 +213,7 @@ pub fn paint(image: &mut Pixmap, b: &Browser, t: &Theme) {
                         back
                     },
                 ];
-                if p.multi {
+                if p.multi && b.share.is_none() {
                     status = format!(
                         "{}: {}",
                         l.text("Selected", "Выбрано", "Marcados"),

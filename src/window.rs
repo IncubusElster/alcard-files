@@ -102,6 +102,7 @@ pub fn run(initial: Option<&std::path::Path>) -> Result<(), Box<dyn Error>> {
     let mut theme_check = std::time::Instant::now();
     while !state.browser.exit {
         let timeout = if state.browser.job.is_some()
+            || state.browser.share.is_some()
             || (state.focused && pads.as_ref().is_some_and(Gamepads::connected))
         {
             80
@@ -197,9 +198,8 @@ impl CompositorHandler for Runtime {
 }
 impl WindowHandler for Runtime {
     fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window) {
-        if self.browser.job.is_none() {
-            self.browser.exit = true;
-        }
+        self.browser.request_close();
+        self.dirty = true;
     }
     fn configure(
         &mut self,

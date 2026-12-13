@@ -8,7 +8,7 @@ A keyboard-operated Wayland file manager for the Alcard Shell on Cardputer Zero.
 | Z/C or Left/Right | Switch panel or open the Settings tab |
 | 4 or Enter | Open an item. In selection mode open actions for the marked items. |
 | 5 or Space | Show context actions, or mark an item during multiple selection |
-| 6 | Paste files queued by Copy or Cut in either panel |
+| 6 | Share the selection or resume a Bluetooth transfer. Paste takes priority when Copy or Cut is pending. |
 | 7, Tab or F3 | Filter the current directory as you type |
 | 8 or Esc | Dismiss the current dialog, leave selection mode, or go to the parent directory. At the filesystem root this closes the window. |
 
@@ -17,6 +17,16 @@ A gamepad connected through gilrs maps D-pad directions and A/X/Back/Y/B to the 
 The context menu offers places, properties, create folder, rename, copy, cut, Trash and confirmed permanent deletion. Settings stores sort order and hidden-file visibility under the XDG configuration directory and opens the desktop Trash for restoration. Copy conflicts offer skip, keep both and, for distinct non-directory items, replace. Transfer work runs in the background with progress and cancellation. Completed items in a batch stay completed. Mounted filesystems are accessible with the logged-in user's permissions.
 
 Opening ordinary documents uses the desktop MIME handler. Open With lists registered applications for the selected type. Opening a local Flatpak bundle, reference or repository asks before handing the file to the Store desktop entry (`alcard-store.desktop`). If it is unavailable, Files explains this and returns to the panel.
+
+## Share via Bluetooth
+
+Choose **Share → Bluetooth** from actions, or press **6** (gamepad Share). The menu remains available while the clipboard holds files. Files freezes the selected paths for this transfer. Press **7**, Tab or controller Y to repeat discovery, **5** for details and **4** to select a recipient. If necessary, confirm powering on the adapter or complete pairing. Check the recipient address, attachment names and total size before sending. A recipient needs Bluetooth Object Push (OPP). Some devices require accepting the file on their screen.
+
+Each folder becomes a temporary ZIP including hidden files. ZIP entries use stored mode and need free space in the user cache. Symbolic links, special files and unsupported names stop preparation. Ordinary files are sent in place and should stay unchanged until completion. Closing a prepared batch, cancellation and normal completion remove its temporary archives.
+
+While sending, **4** hides the progress view. Reopen it with **6** or **Bluetooth transfer** in actions. **8** cancels outstanding work. On a transfer error **4** retries that file and **5** skips it. Completed files stay on the receiver. This implementation only sends files.
+
+The Alpine runtime needs BlueZ, a session bus and `bluez-obexd`. The session bus activates the OBEX service on demand. The shared `alcard-bluetooth` crate handles BlueZ and pairing. `alcard-share` owns the archive and queue. With dbus-run-session available, run `cargo test --locked -- --include-ignored` to exercise the Files workflow against simulated system and OBEX services. This does not verify a physical adapter.
 
 ## Build
 
