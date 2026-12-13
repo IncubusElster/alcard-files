@@ -30,7 +30,11 @@ pub enum Key {
     Enter,
     Esc,
 }
+mod sidebar;
+pub use sidebar::Target;
+use sidebar::{Change, Command, Sidebar};
 pub enum Action {
+    Side(Command),
     Share,
     Copy,
     Cut,
@@ -54,6 +58,7 @@ pub enum Action {
     Refresh,
 }
 pub enum Edit {
+    Bookmark(PathBuf),
     Search(String, Option<PathBuf>),
     New,
     Rename(PathBuf),
@@ -65,7 +70,14 @@ pub enum Dialog {
     Edit(Edit, TextInput),
     Message(String, usize),
 }
+struct Listing {
+    path: PathBuf,
+    result: mpsc::Receiver<std::io::Result<Pane>>,
+}
 pub struct Browser {
+    listings: [Option<Listing>; 2],
+    pub sidebar: Sidebar,
+    pub storage: crate::storage::Storage,
     pub panes: [Pane; 2],
     pub tab: usize,
     pub settings_index: usize,
@@ -91,6 +103,9 @@ impl Browser {
         let config = glib::user_config_dir().join("alcard-files/preferences");
         let prefs = fs::read_to_string(&config).unwrap_or_default();
         let mut s = Self {
+            listings: [None, None],
+            sidebar: Sidebar::default(),
+            storage: Default::default(),
             panes: [Pane::new(home.clone()), Pane::new(home.clone())],
             tab: 0,
             settings_index: 0,
@@ -130,9 +145,48 @@ impl Browser {
         Ok(s)
     }
     fn load(&mut self, i: usize, path: &Path) -> Result {
+        self.listings[i] = None;
+        if self.storage.remote(path) {
+            let mut pane = self.panes[i].clone();
+            let (hidden, sort) = (self.hidden, self.sort);
+            let path = path.to_owned();
+            let (tx, result) = mpsc::channel();
+            self.listings[i] = Some(Listing {
+                path: path.clone(),
+                result,
+            });
+            std::thread::spawn(move || {
+                let _ = tx.send(pane.list(&path, hidden, sort).map(|_| pane));
+            });
+            return Ok(());
+        }
         self.panes[i].list(path, self.hidden, self.sort)?;
         self.stamps[i] = fs::metadata(path)?.modified().ok();
         Ok(())
+    }
+    pub fn loading(&self) -> bool {
+        self.listings.iter().any(Option::is_some)
+    }
+    fn poll_listings(&mut self) -> bool {
+        let mut dirty = false;
+        for i in 0..2 {
+            let Some(list) = &self.listings[i] else {
+                continue;
+            };
+            match list.result.try_recv() {
+                Err(mpsc::TryRecvError::Empty) => continue,
+                Ok(Ok(pane)) => self.panes[i] = pane,
+                Ok(Err(e)) => self.msg(format!("MTP · {e}")),
+                Err(_) => self.msg(self.tr(
+                    "Cannot read folder",
+                    "Не удалось прочитать папку",
+                    "Error al leer la carpeta",
+                )),
+            }
+            self.listings[i] = None;
+            dirty = true;
+        }
+        dirty
     }
     fn refresh(&mut self) -> Result {
         for i in 0..2 {
@@ -204,6 +258,12 @@ impl Browser {
                         let dir = &self.pane().dir;
                         match kind {
                             Edit::Search(..) => {}
+                            Edit::Bookmark(p) => {
+                                return self.command(Command::Bookmark(
+                                    p,
+                                    Change::Label(input.value().into()),
+                                ))
+                            }
                             Edit::New => fs::create_dir(transfer::child(dir, input.value())?)?,
                             Edit::Rename(path) => {
                                 let dest = transfer::child(dir, input.value())?;
@@ -275,6 +335,17 @@ impl Browser {
                     self.dialog = Dialog::Message(text, scroll);
                 }
             },
+            Dialog::List if self.loading() => {
+                if matches!(key, Key::Esc | Key::Soft(4)) {
+                    self.listings = [None, None]
+                }
+            }
+            Dialog::List if self.storage.busy() => {
+                if matches!(key, Key::Esc | Key::Soft(4)) {
+                    self.storage.cancel()
+                }
+            }
+            Dialog::List if self.sidebar.open => return self.sidebar_input(key),
             Dialog::List if self.job.is_some() => {
                 if matches!(key, Key::Esc | Key::Soft(4)) {
                     self.job
@@ -285,6 +356,10 @@ impl Browser {
                 }
             }
             Dialog::List => {
+                if key == Key::Left && self.tab == 0 {
+                    self.open_sidebar();
+                    return Ok(());
+                }
                 if matches!(key, Key::Left | Key::Right) {
                     self.tab = (self.tab + if key == Key::Right { 1 } else { 2 }) % 3;
                     self.status.clear();
@@ -380,6 +455,24 @@ impl Browser {
         let paths = p.targets();
         if paths.len() == 1 {
             add("Properties", "Свойства", "Propiedades", Action::Properties);
+            if paths[0].is_dir() && !self.storage.remote(&paths[0]) {
+                let cmd = |c| Action::Side(Command::Bookmark(paths[0].clone(), c));
+                if self.sidebar.contains(&paths[0]) {
+                    add(
+                        "Remove from favorites",
+                        "Убрать из избранного",
+                        "Quitar de favoritos",
+                        cmd(Change::Remove),
+                    )
+                } else {
+                    add(
+                        "Add to favorites",
+                        "В избранное",
+                        "Añadir a favoritos",
+                        cmd(Change::Add),
+                    )
+                }
+            }
             if paths[0].is_file() && !flatpak(&paths[0]) {
                 add(
                     "Open with…",
@@ -388,17 +481,21 @@ impl Browser {
                     Action::OpenWith,
                 );
             }
-            add("Rename", "Переименовать", "Renombrar", Action::Rename);
+            if !self.storage.remote(&p.dir) {
+                add("Rename", "Переименовать", "Renombrar", Action::Rename);
+            }
         }
         if !paths.is_empty() {
             add("Copy", "Копировать", "Copiar", Action::Copy);
-            add("Cut", "Вырезать", "Cortar", Action::Cut);
-            add(
-                "Move to Trash",
-                "В корзину",
-                "Enviar a la papelera",
-                Action::Delete,
-            );
+            if !self.storage.remote(&p.dir) {
+                add("Cut", "Вырезать", "Cortar", Action::Cut);
+                add(
+                    "Move to Trash",
+                    "В корзину",
+                    "Enviar a la papelera",
+                    Action::Delete,
+                );
+            }
             add(
                 "Delete permanently…",
                 "Удалить навсегда…",
@@ -474,7 +571,18 @@ impl Browser {
             }
             Action::Paste => {
                 if let Some((files, cut)) = self.clip.clone() {
-                    self.run(files, Task::Paste { dir, cut });
+                    if cut
+                        && (self.storage.remote(&dir)
+                            || files.iter().any(|p| self.storage.remote(p)))
+                    {
+                        self.msg(l.text(
+                            "MTP supports Copy only. Originals are kept.",
+                            "Для MTP выберите «Копировать». Оригиналы сохранены.",
+                            "Use Copiar con MTP. Se conservan los originales.",
+                        ));
+                    } else {
+                        self.run(files, Task::Paste { dir, cut });
+                    }
                 }
             }
             Action::New => self.dialog = Dialog::Edit(Edit::New, TextInput::new("", 255)),
@@ -611,50 +719,8 @@ impl Browser {
                     ));
                 }
             }
-            Action::Places => {
-                let mut rows = vec![(
-                    l.text("Home", "Домой", "Inicio").into(),
-                    Action::Go(self.home.clone()),
-                )];
-                let downloads = glib::user_special_dir(glib::UserDirectory::Downloads)
-                    .unwrap_or_else(|| self.home.join("Downloads"));
-                if downloads.is_dir() {
-                    rows.push((
-                        l.text("Downloads", "Загрузки", "Descargas").into(),
-                        Action::Go(downloads),
-                    ));
-                }
-                rows.push(("/".into(), Action::Go("/".into())));
-                for mount in gio::VolumeMonitor::get().mounts() {
-                    if let Some(path) = mount.root().path() {
-                        rows.push((
-                            format!("{} · {}", mount.name(), path.display()),
-                            Action::Go(path),
-                        ));
-                    }
-                }
-                // Minimal sessions may have mounted removable media without a GIO volume monitor.
-                for root in [
-                    Path::new("/media"),
-                    Path::new("/run/media")
-                        .join(std::env::var_os("USER").unwrap_or_default())
-                        .as_path(),
-                ] {
-                    if let Ok(dirs) = fs::read_dir(root) {
-                        for item in dirs.flatten() {
-                            let path = item.path();
-                            if path.is_dir()
-                                && !rows
-                                    .iter()
-                                    .any(|(_, a)| matches!(a,Action::Go(p) if p==&path))
-                            {
-                                rows.push((path.display().to_string(), Action::Go(path)));
-                            }
-                        }
-                    }
-                }
-                self.menu(l.text("Places", "Места", "Lugares"), rows);
-            }
+            Action::Places => self.open_sidebar(),
+            Action::Side(c) => self.command(c)?,
             Action::Trash => {
                 let mut items = trash::os_limited::list()?;
                 items.sort_by_key(|i| i.name.clone());
@@ -739,10 +805,12 @@ impl Browser {
         self.completed = 0;
         self.skipped = 0;
         self.status = self.tr("Working…", "Выполняется…", "Procesando…").into();
-        self.job = Some(transfer::start(paths, task));
+        self.job = Some(transfer::start_on(paths, task, self.storage.mtp_roots()));
     }
     pub fn poll(&mut self) -> bool {
-        let mut dirty = self.share.as_mut().is_some_and(|s| s.poll());
+        let mut dirty = self.poll_sidebar();
+        dirty |= self.poll_listings();
+        dirty |= self.share.as_mut().is_some_and(|s| s.poll());
         while let Some(event) = self.job.as_ref().and_then(|j| j.rx.try_recv().ok()) {
             dirty = true;
             match event {
@@ -817,9 +885,11 @@ impl Browser {
             }
         }
         if self.job.is_none()
+            && !self.loading()
             && self.foreground().is_none()
             && self.tab < 2
             && matches!(self.dialog, Dialog::List)
+            && !self.storage.remote(&self.pane().dir)
             && self.checked.elapsed().as_secs() >= 1
         {
             self.checked = Instant::now();
@@ -852,3 +922,5 @@ pub(crate) fn navigate(index: &mut usize, count: usize, key: Key) {
         _ => {}
     }
 }
+#[cfg(test)]
+mod tests;

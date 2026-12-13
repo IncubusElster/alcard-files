@@ -140,3 +140,87 @@ fn restores_only_the_selected_trashed_file() {
     trash::os_limited::restore_all([item]).unwrap();
     assert_eq!(fs::read(path).unwrap(), b"before trash");
 }
+#[test]
+fn sidebar_keeps_other_tab_and_foreign_bookmarks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("Загрузки #1");
+    fs::create_dir(&dir).unwrap();
+    let mut b = Browser::new(tmp.path().into(), None, Locale::Ru).unwrap();
+    b.sidebar.file = tmp.path().join("bookmarks");
+    fs::write(&b.sidebar.file, "sftp://example.invalid/ Share\n").unwrap();
+    for key in [Key::Soft(1), Key::Down, Key::Enter, Key::Left, Key::End] {
+        b.input(key)
+    }
+    assert!(b.sidebar.open && b.sidebar.contains(&dir));
+    assert_eq!(b.sidebar.current().unwrap().name, "Загрузки #1");
+    for key in [
+        Key::Soft(1),
+        Key::Enter,
+        Key::Clear,
+        Key::Text('Т'),
+        Key::Enter,
+        Key::Soft(3),
+    ] {
+        b.input(key)
+    }
+    assert_eq!(b.sidebar.current().unwrap().name, "Т");
+    b.input(Key::Enter);
+    assert_eq!(b.pane().dir, dir);
+    assert_eq!(b.panes[1].dir, tmp.path());
+    assert!(!b.sidebar.open);
+    for key in [
+        Key::Left,
+        Key::End,
+        Key::Soft(1),
+        Key::End,
+        Key::Up,
+        Key::Enter,
+        Key::Right,
+    ] {
+        b.input(key)
+    }
+    assert!(!b.sidebar.open);
+    assert_eq!(
+        fs::read_to_string(&b.sidebar.file).unwrap(),
+        "sftp://example.invalid/ Share\n"
+    );
+    assert!(dir.is_dir());
+}
+#[test]
+fn gio_copy_roundtrip_keeps_source_and_disallows_cut_and_replace() {
+    use gio::prelude::*;
+    let tmp = tempfile::tempdir().unwrap();
+    let device = tmp.path().join("phone");
+    let local = tmp.path().join("local");
+    fs::create_dir(&device).unwrap();
+    fs::create_dir(&local).unwrap();
+    let src = tmp.path().join("фото #1");
+    fs::create_dir(&src).unwrap();
+    fs::write(src.join("100%"), b"payload").unwrap();
+    let copy = |src: &Path, dir: &Path, cut| {
+        let job = transfer::start_on(
+            vec![src.into()],
+            Task::Paste {
+                dir: dir.into(),
+                cut,
+            },
+            vec![(device.clone(), gio::File::for_path(&device).uri().into())],
+        );
+        loop {
+            match job.rx.recv_timeout(Duration::from_secs(5)).unwrap() {
+                Event::Conflict(_, allowed, tx) => {
+                    assert!(!allowed);
+                    tx.send(Conflict::Skip).unwrap()
+                }
+                Event::Finished(r) => break r,
+                _ => {}
+            }
+        }
+    };
+    assert!(copy(&src, &device, true).is_err());
+    copy(&src, &device, false).unwrap();
+    copy(&src, &device, false).unwrap();
+    copy(&device.join("фото #1"), &local, false).unwrap();
+    assert_eq!(fs::read(local.join("фото #1/100%")).unwrap(), b"payload");
+    assert!(src.is_dir());
+}

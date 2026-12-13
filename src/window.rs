@@ -74,7 +74,8 @@ pub fn run(initial: Option<&std::path::Path>) -> Result<(), Box<dyn Error>> {
     let theme_source = ConfigSource::from_environment(Overrides::default());
     let prefs = theme_source.startup().0;
     let mut theme = prefs.theme;
-    let browser = Browser::new(gio::glib::home_dir(), initial, prefs.locale.resolve())?;
+    let mut browser = Browser::new(gio::glib::home_dir(), initial, prefs.locale.resolve())?;
+    browser.storage.enable();
     window.set_title(browser.tr("Files", "Файлы", "Archivos"));
     window.set_maximized();
     window.commit();
@@ -101,7 +102,11 @@ pub fn run(initial: Option<&std::path::Path>) -> Result<(), Box<dyn Error>> {
     let mut pads = Gamepads::new();
     let mut theme_check = std::time::Instant::now();
     while !state.browser.exit {
-        let timeout = if state.browser.job.is_some()
+        let timeout = if state.browser.sidebar.animation.is_some() {
+            16
+        } else if state.browser.loading()
+            || state.browser.storage.busy()
+            || state.browser.job.is_some()
             || state.browser.share.is_some()
             || (state.focused && pads.as_ref().is_some_and(Gamepads::connected))
         {

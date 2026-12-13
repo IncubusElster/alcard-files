@@ -11,6 +11,7 @@ pub enum Sort {
     Size,
     Date,
 }
+#[derive(Clone)]
 pub struct Entry {
     pub path: PathBuf,
     pub name: String,
@@ -19,6 +20,7 @@ pub struct Entry {
     pub size: u64,
     pub date: Option<SystemTime>,
 }
+#[derive(Clone)]
 pub struct Pane {
     pub dir: PathBuf,
     pub entries: Vec<Entry>,

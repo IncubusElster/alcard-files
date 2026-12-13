@@ -68,6 +68,9 @@ pub fn paint(image: &mut Pixmap, b: &Browser, t: &Theme) {
     }
     let mut keys = [""; 5];
     let mut status = b.status.clone();
+    if b.loading() {
+        status = l.text("Reading MTP…", "Чтение MTP…", "Leyendo MTP…").into()
+    }
     if let Some(share) = b
         .share
         .as_ref()
@@ -225,7 +228,7 @@ pub fn paint(image: &mut Pixmap, b: &Browser, t: &Theme) {
                 status.clear();
                 let prompt = match kind {
                     Edit::Search(..) => l.text("Search", "Поиск", "Buscar"),
-                    Edit::Rename(_) => l.text("Name", "Имя", "Nombre"),
+                    Edit::Bookmark(_) | Edit::Rename(_) => l.text("Name", "Имя", "Nombre"),
                     Edit::New => l.text("Folder", "Папка", "Carpeta"),
                 };
                 chrome::panel(image, (2, 119, 316, 16), t.surface, t.accent);
@@ -240,7 +243,7 @@ pub fn paint(image: &mut Pixmap, b: &Browser, t: &Theme) {
                     t.accent,
                 );
                 keys = ["Enter", "", "", "", "Esc"];
-            } else if b.job.is_some() {
+            } else if b.job.is_some() || b.loading() {
                 keys = ["", "", "", "", l.text("Cancel", "Отмена", "Canc.")];
             }
         }
@@ -249,8 +252,96 @@ pub fn paint(image: &mut Pixmap, b: &Browser, t: &Theme) {
     if !status.is_empty() {
         font::text(image, 6, 122, &status, t.muted, 38);
     }
+    if matches!(b.dialog, Dialog::List) && b.sidebar.fraction() > 0. {
+        places(image, b, t);
+        if b.sidebar.open {
+            keys = b.place_keys()
+        }
+    }
     chrome::bar(image, (0, footer, 320, 16), t);
     for (i, k) in keys.iter().enumerate() {
         font::centered(image, 32 + i as i32 * 64, 140, k, t.text, 7);
+    }
+}
+fn places(image: &mut Pixmap, b: &Browser, t: &Theme) {
+    let s = &b.sidebar;
+    let f = s.fraction();
+    let mut panel = Pixmap::new(216, 136).unwrap();
+    panel.fill(chrome::rgb(t.surface));
+    let mut lines = vec![];
+    let mut group = "";
+    let mut selected = 0;
+    for (i, row) in s.rows.iter().enumerate() {
+        if group != row.group {
+            group = row.group;
+            lines.push((group, true));
+        }
+        if i == s.index {
+            selected = lines.len()
+        }
+        lines.push((&row.name, false));
+    }
+    let busy = b.storage.busy();
+    let count = if busy { 8 } else { 9 };
+    let start = (selected + 2).min(lines.len()).saturating_sub(count);
+    for (i, (label, heading)) in lines.iter().enumerate().skip(start).take(count) {
+        let y = (i - start) as i32 * 15;
+        if selected == i {
+            chrome::selection(&mut panel, (2, y + 1, 211, 14), t)
+        }
+        let (x, color) = if *heading {
+            (5, t.accent)
+        } else {
+            (14, t.text)
+        };
+        font::text(&mut panel, x, y + 3, &clip(label, 24), color, 24);
+    }
+    if busy {
+        font::text(
+            &mut panel,
+            6,
+            123,
+            b.tr("Working…", "Выполняется…", "Procesando…"),
+            t.muted,
+            24,
+        )
+    }
+    chrome::rounded(&mut panel, (215, 0, 1, 136), 0, t.accent);
+    for pixel in image.data_mut().as_chunks_mut::<4>().0 {
+        for channel in &mut pixel[..3] {
+            *channel = (*channel as f32 * (1. - 0.5 * f)) as u8
+        }
+    }
+    image.draw_pixmap(
+        ((f - 1.) * 216.) as i32,
+        0,
+        panel.as_ref(),
+        &Default::default(),
+        Default::default(),
+        None,
+    );
+}
+impl Browser {
+    fn place_keys(&self) -> [&'static str; 5] {
+        use crate::{browser::Target, storage::Op};
+        let l = self.locale;
+        if self.storage.busy() {
+            return ["", "", "", "", l.text("Cancel", "Отмена", "Canc.")];
+        }
+        let toggle = match self.sidebar.current().map(|r| &r.target) {
+            Some(Target::Device(id)) => self.storage.get(id).and_then(|m| m.toggle()),
+            _ => None,
+        };
+        [
+            l.text("Open", "Открыть", "Abrir"),
+            l.text("Menu", "Меню", "Menú"),
+            match toggle {
+                Some(Op::Mount) => l.text("Mount", "Подкл.", "Montar"),
+                Some(Op::Unmount) => l.text("Unmount", "Откл.", "Desmon."),
+                _ => "",
+            },
+            l.text("Refresh", "Обнов.", "Recarg."),
+            l.text("Back", "Назад", "Atrás"),
+        ]
     }
 }

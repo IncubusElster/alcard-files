@@ -42,8 +42,10 @@ pub struct Job {
     pub cancel: Arc<AtomicBool>,
 }
 struct Worker {
+    roots: Vec<(PathBuf, String)>,
     tx: mpsc::Sender<Event>,
     cancel: Arc<AtomicBool>,
+    posix_mode: bool,
     bytes: u64,
     last: Instant,
 }
@@ -52,12 +54,18 @@ pub enum Task {
     Trash,
     Erase,
 }
+#[cfg(test)]
 pub fn start(files: Vec<PathBuf>, task: Task) -> Job {
+    start_on(files, task, vec![])
+}
+pub fn start_on(files: Vec<PathBuf>, task: Task, roots: Vec<(PathBuf, String)>) -> Job {
     let (tx, rx) = mpsc::channel();
     let cancel = Arc::new(AtomicBool::new(false));
     let mut worker = Worker {
+        roots,
         tx,
         cancel: cancel.clone(),
+        posix_mode: true,
         bytes: 0,
         last: Instant::now(),
     };
@@ -135,6 +143,54 @@ struct Copied {
     directory: bool,
 }
 impl Worker {
+    fn remote(&self, path: &Path) -> Option<gio::File> {
+        use gio::prelude::*;
+        self.roots.iter().find_map(|(root, uri)| {
+            let rel = path.strip_prefix(root).ok()?;
+            Some(gio::File::for_uri(uri).resolve_relative_path(rel))
+        })
+    }
+    fn copy_mtp(&mut self, src: &Path, dst: &Path) -> io::Result<()> {
+        use gio::prelude::*;
+        self.check()?;
+        let m = fs::symlink_metadata(src)?;
+        let target = self.remote(dst).unwrap_or_else(|| gio::File::for_path(dst));
+        if m.is_dir() {
+            target
+                .make_directory(gio::Cancellable::NONE)
+                .map_err(io::Error::other)?;
+            for child in fs::read_dir(src)? {
+                let child = child?;
+                self.copy_mtp(&child.path(), &dst.join(child.file_name()))?;
+            }
+        } else if m.is_file() {
+            let source = self.remote(src).unwrap_or_else(|| gio::File::for_path(src));
+            let cancel = gio::Cancellable::new();
+            source
+                .copy(
+                    &target,
+                    gio::FileCopyFlags::NOFOLLOW_SYMLINKS
+                        | gio::FileCopyFlags::TARGET_DEFAULT_PERMS,
+                    Some(&cancel),
+                    Some(&mut |n, _| {
+                        if self.cancel.load(Ordering::Relaxed) {
+                            cancel.cancel()
+                        }
+                        if self.last.elapsed().as_millis() >= 150 {
+                            let _ = self
+                                .tx
+                                .send(Event::Progress(src.into(), self.bytes + n.max(0) as u64));
+                            self.last = Instant::now();
+                        }
+                    }),
+                )
+                .map_err(io::Error::other)?;
+            self.bytes += m.len();
+        } else {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        Ok(())
+    }
     fn check(&self) -> io::Result<()> {
         if self.cancel.load(Ordering::Relaxed) {
             Err(io::ErrorKind::Interrupted.into())
@@ -149,6 +205,11 @@ impl Worker {
         if meta.is_dir() && dir.starts_with(fs::canonicalize(src)?) {
             return Err(io::ErrorKind::InvalidInput.into());
         }
+        let remote_dest = self.remote(&dest).is_some();
+        let remote = remote_dest || self.remote(src).is_some();
+        if remote && cut {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
         let mut replace = false;
         if present(&dest)? {
             let target = fs::symlink_metadata(&dest)?;
@@ -156,7 +217,7 @@ impl Worker {
             if cut && same {
                 return Ok(true);
             }
-            let allowed = !same && !meta.is_dir() && !target.is_dir();
+            let allowed = !remote && !same && !meta.is_dir() && !target.is_dir();
             let (tx, rx) = mpsc::channel();
             self.tx
                 .send(Event::Conflict(dest.clone(), allowed, tx))
@@ -170,6 +231,11 @@ impl Worker {
             }
         }
         self.check()?;
+        // MTP has no POSIX staging directory, atomic replacement or chmod.
+        if remote_dest {
+            self.copy_mtp(src, &dest)?;
+            return Ok(true);
+        }
         let publish = |from: &Path| {
             if replace {
                 fs::rename(from, &dest)
@@ -184,12 +250,19 @@ impl Worker {
                 Err(e) => return Err(e),
             }
         }
+        // FAT and exFAT synthesize permissions from mount options.
+        self.posix_mode =
+            !rustix::fs::statfs(&dir).is_ok_and(|s| matches!(s.f_type as u32, 0x4d44 | 0x2011bab0));
         let stage = tempfile::Builder::new()
             .prefix(".alcard-files-")
             .tempdir_in(&dir)?;
         let payload = stage.path().join("item");
         let mut inventory = Vec::new();
-        self.copy(src, &payload, &mut inventory, cut)?;
+        if remote {
+            self.copy_mtp(src, &payload)?
+        } else {
+            self.copy(src, &payload, &mut inventory, cut)?
+        }
         self.check()?;
         if cut {
             for item in &inventory {
@@ -238,7 +311,9 @@ impl Worker {
                 let entry = entry?;
                 self.copy(&entry.path(), &dst.join(entry.file_name()), inventory, cut)?;
             }
-            fs::set_permissions(dst, fs::Permissions::from_mode(m.mode() & 0o777))?;
+            if self.posix_mode {
+                fs::set_permissions(dst, fs::Permissions::from_mode(m.mode() & 0o777))?;
+            }
         } else if m.is_file() {
             use std::os::unix::fs::OpenOptionsExt;
             let mut input = fs::OpenOptions::new()
@@ -266,7 +341,9 @@ impl Worker {
                     self.last = Instant::now();
                 }
             }
-            output.set_permissions(fs::Permissions::from_mode(m.mode() & 0o777))?;
+            if self.posix_mode {
+                output.set_permissions(fs::Permissions::from_mode(m.mode() & 0o777))?;
+            }
             output.set_times(fs::FileTimes::new().set_modified(m.modified()?))?;
             output.sync_all()?;
         } else {

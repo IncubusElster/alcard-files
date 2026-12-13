@@ -18,6 +18,14 @@ The context menu offers places, properties, create folder, rename, copy, cut, Tr
 
 Opening ordinary documents uses the desktop MIME handler. Open With lists registered applications for the selected type. Opening a local Flatpak bundle, reference or repository asks before handing the file to the Store desktop entry (`alcard-store.desktop`). If it is unavailable, Files explains this and returns to the panel.
 
+## Places and removable devices
+
+Press **Left / Z** on Panel 1 or choose **Places** from either panel. Up and Down select a row. Right / C or Esc closes the drawer. Use **4** to open, **5** for actions, **6** to mount or unmount and **7** to refresh. Device properties include space when reported by the backend. Eject affects the entire drive and needs confirmation. Close files and retry if it is busy.
+
+The drawer lists existing XDG folders, Trash, the filesystem root, local favorites and available devices. Add a folder to favorites from its actions. Use the drawer to rename the label, reorder or remove a bookmark. Files shares the GTK 3 bookmarks file under the XDG configuration directory and preserves non-local entries. Unmounting or disconnecting a device sends affected tabs home and clears a clipboard referring to it.
+
+The Alpine session needs UDisks2, GVfs with MTP and FUSE, and libmtp udev rules. Use a data cable and the Cardputer USB host port. Unlock Android and choose **File transfer**. Open the MTP device, then its storage. Copy files and folders in either direction. For MTP, use Skip or Keep both on conflicts. Cut and overwrite are disabled. A cancelled upload can leave a partial item on the phone. Files does not export the Cardputer as a USB disk.
+
 ## Share via Bluetooth
 
 Choose **Share → Bluetooth** from actions, or press **6** (gamepad Share). The menu remains available while the clipboard holds files. Files freezes the selected paths for this transfer. Press **7**, Tab or controller Y to repeat discovery, **5** for details and **4** to select a recipient. If necessary, confirm powering on the adapter or complete pairing. Check the recipient address, attachment names and total size before sending. A recipient needs Bluetooth Object Push (OPP). Some devices require accepting the file on their screen.
