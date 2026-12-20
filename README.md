@@ -20,7 +20,7 @@ Opening ordinary documents uses the desktop MIME handler. Open With lists regist
 
 ## File chooser
 
-The Alcard session portal starts a separate Wayland window with `alcard-files --portal-dialog-v1`. This private mode reads one JSON request on stdin and writes a JSON array of byte paths or `null` on stdout. The document portal grants access. This view has no file manager actions, application launcher or storage monitor. Use **7** for live search, **5** to mark multiple items when allowed, **6** to select a folder, accept marked items or edit a save name, and **8** to cancel. Enter and Esc accept and dismiss text input. Overwriting a file and accepting a batch both require confirmation.
+The Alcard session portal starts a separate Wayland window with `alcard-files --portal-dialog-v1`. This private mode reads one JSON request on stdin and writes a JSON array of byte paths or `null` on stdout. The document portal grants access. This view has no file manager actions, application launcher or storage monitor. Use **7** for live search, **5** to toggle a mark, **4** or Enter to confirm a selection, **6** to open a folder while selecting or edit a save name, and **8** to cancel. Enter and Esc accept and dismiss text input. Overwriting a file and accepting a batch both require confirmation.
 
 ## Places and removable devices
 

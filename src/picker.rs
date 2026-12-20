@@ -174,6 +174,11 @@ impl Picker {
         }
         Ok(None)
     }
+    // Keep confirmation available even with a folder highlighted or no
+    // matches after filtering. Right still opens a folder across selections.
+    fn confirming(&self) -> bool {
+        !self.marked.is_empty() || matches!(self.request.mode, Mode::Directory | Mode::SaveFiles)
+    }
     fn browse(&mut self, key: Key) -> io::Result<Option<Vec<PathBuf>>> {
         let last = self.pane.visible.len().saturating_sub(1);
         match key {
@@ -190,8 +195,12 @@ impl Picker {
                     }
                 }
             }
-            Key::Soft(2) if self.request.mode != Mode::Open || !self.marked.is_empty() => {
-                return self.accept()
+            Key::Enter | Key::Soft(0) if self.confirming() => return self.accept(),
+            Key::Soft(2) if self.request.mode == Mode::Save => return self.accept(),
+            Key::Soft(2) if self.confirming() => {
+                if let Some(e) = self.pane.selected().filter(|e| e.folder) {
+                    self.enter(&e.path.clone())?;
+                }
             }
             Key::Soft(3) => {
                 self.screen = Screen::Filter(
@@ -204,7 +213,7 @@ impl Picker {
                 if let Some(e) = self.pane.selected() {
                     if e.folder {
                         self.enter(&e.path.clone())?;
-                    } else if key != Key::Right && (self.marked.is_empty() || key == Key::Enter) {
+                    } else if key != Key::Right {
                         if self.request.mode == Mode::Save {
                             self.name = TextInput::new(&e.name, 255);
                         }

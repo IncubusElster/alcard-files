@@ -49,7 +49,7 @@ fn live_filter_can_be_cancelled_and_selection_preserves_raw_names() {
     p.input(Key::Soft(1));
     p.input(Key::Up);
     p.input(Key::Soft(1));
-    p.input(Key::Soft(2));
+    p.input(Key::Soft(0));
     let selected = p.selection.unwrap();
     assert_eq!(selected.len(), 2);
     assert_eq!(selected[1], path.as_os_str().as_bytes());
@@ -63,7 +63,7 @@ fn directory_only_and_cancel() {
     assert!(p.pane.entries.iter().all(|e| e.folder));
     p.input(Key::Soft(1));
     assert!(p.marked.is_empty());
-    p.input(Key::Soft(2));
+    p.input(Key::Soft(0));
     assert_eq!(
         p.selection.unwrap()[0],
         d.path().canonicalize().unwrap().as_os_str().as_bytes()
@@ -96,7 +96,7 @@ fn overwrite_requires_confirmation_and_rejects_changed_target() {
 fn save_batch_rechecks_names_at_confirmation() {
     let d = tempfile::tempdir().unwrap();
     let mut p = dialog(d.path(), "SaveFiles");
-    p.input(Key::Soft(2));
+    p.input(Key::Soft(0));
     fs::write(d.path().join("test.txt"), "").unwrap();
     p.input(Key::Enter);
     assert!(!p.exit && !p.error.is_empty());
@@ -140,7 +140,7 @@ fn all_dialogs_render_with_short_softkeys_and_literal_name_input() {
 }
 
 #[test]
-fn marked_selection_has_one_confirm_button_in_slot_three() {
+fn marked_selection_has_one_confirm_button_in_slot_one() {
     let d = tempfile::tempdir().unwrap();
     fs::write(d.path().join("a"), "").unwrap();
     fs::write(d.path().join("b"), "").unwrap();
@@ -152,12 +152,15 @@ fn marked_selection_has_one_confirm_button_in_slot_three() {
             p.input(key);
         }
         let labels = p.labels();
-        assert_eq!(labels[0], "");
-        assert_eq!(labels[2], select);
+        assert_eq!(labels[0], select);
+        assert_eq!(labels[1], locale.text("Unmark", "Снять", "Quitar"));
+        assert_eq!(labels[2], "");
         assert_eq!(labels.iter().filter(|s| **s == select).count(), 1);
-        p.input(Key::Soft(0));
-        assert!(!p.exit);
         p.input(Key::Soft(2));
+        assert!(!p.exit);
+        p.input(Key::Home);
+        assert_eq!(p.labels()[0], select);
+        p.input(Key::Soft(0));
         assert_eq!(p.selection.unwrap().len(), 2);
     }
 }

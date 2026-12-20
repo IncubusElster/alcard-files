@@ -28,20 +28,25 @@ impl Picker {
             Screen::Replace(_) => [l.text("Yes", "Да", "Sí"), "", "", "", back],
             Screen::SaveSet(..) => [save, "", "", "", back],
             Screen::Browse => [
-                match self.pane.selected() {
-                    Some(e) if e.folder => open,
-                    Some(_) if self.request.mode == Mode::Save => l.text("Use", "Взять", "Usar"),
-                    Some(_) if !self.marked.is_empty() => "",
-                    Some(_) => open,
-                    None => "",
+                match self.request.mode {
+                    _ if !self.marked.is_empty() => choose,
+                    Mode::Directory => l.text("Here", "Здесь", "Aquí"),
+                    Mode::SaveFiles => save,
+                    _ => match self.pane.selected() {
+                        Some(e) if !e.folder && self.request.mode == Mode::Save => {
+                            l.text("Use", "Взять", "Usar")
+                        }
+                        Some(_) => open,
+                        None => "",
+                    },
                 },
                 mark,
-                match self.request.mode {
-                    Mode::Save => l.text("Name", "Имя", "Nombre"),
-                    Mode::SaveFiles => save,
-                    Mode::Directory if self.marked.is_empty() => l.text("Here", "Здесь", "Aquí"),
-                    _ if !self.marked.is_empty() => choose,
-                    _ => "",
+                if self.request.mode == Mode::Save {
+                    l.text("Name", "Имя", "Nombre")
+                } else if self.confirming() && self.pane.selected().is_some_and(|e| e.folder) {
+                    open
+                } else {
+                    ""
                 },
                 l.text("Search", "Поиск", "Buscar"),
                 l.text("Cancel", "Отмена", "Canc."),
