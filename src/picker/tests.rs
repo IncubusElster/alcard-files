@@ -138,3 +138,26 @@ fn all_dialogs_render_with_short_softkeys_and_literal_name_input() {
     p.input(Key::Enter);
     assert!(p.selection.unwrap()[0].ends_with("файл 45678".as_bytes()));
 }
+
+#[test]
+fn marked_selection_has_one_confirm_button_in_slot_three() {
+    let d = tempfile::tempdir().unwrap();
+    fs::write(d.path().join("a"), "").unwrap();
+    fs::write(d.path().join("b"), "").unwrap();
+    for locale in Locale::ALL {
+        let mut p = dialog(d.path(), "Open");
+        p.locale = locale;
+        let select = locale.text("Select", "Выбор", "Elegir");
+        for key in [Key::Down, Key::Soft(1), Key::Down, Key::Soft(1)] {
+            p.input(key);
+        }
+        let labels = p.labels();
+        assert_eq!(labels[0], "");
+        assert_eq!(labels[2], select);
+        assert_eq!(labels.iter().filter(|s| **s == select).count(), 1);
+        p.input(Key::Soft(0));
+        assert!(!p.exit);
+        p.input(Key::Soft(2));
+        assert_eq!(p.selection.unwrap().len(), 2);
+    }
+}
