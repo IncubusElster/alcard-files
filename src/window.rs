@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 use crate::{
     browser::{Browser, Key},
+    picker::{Picker, Request},
     render,
 };
 use alcard_ui::gamepad::{Gamepads, Input, PadButton};
@@ -39,6 +40,24 @@ use wayland_client::{
     Connection, Proxy, QueueHandle,
 };
 
+enum View {
+    Files(Box<Browser>),
+    Dialog(Box<Picker>),
+}
+impl View {
+    fn editing(&self) -> bool {
+        match self {
+            Self::Files(b) => b.editing(),
+            Self::Dialog(p) => p.editing(),
+        }
+    }
+    fn finished(&self) -> bool {
+        match self {
+            Self::Files(b) => b.exit,
+            Self::Dialog(p) => p.exit,
+        }
+    }
+}
 struct Runtime {
     registry: RegistryState,
     seats: SeatState,
@@ -53,11 +72,14 @@ struct Runtime {
     scale: i32,
     configured: bool,
     pending: bool,
-    browser: Browser,
+    view: View,
 
     dirty: bool,
 }
-pub fn run(initial: Option<&std::path::Path>) -> Result<(), Box<dyn Error>> {
+pub fn run(
+    initial: Option<&std::path::Path>,
+    request: Option<Request>,
+) -> Result<(), Box<dyn Error>> {
     let conn = Connection::connect_to_env()?;
     let (globals, queue) = registry_queue_init::<Runtime>(&conn)?;
     let qh = queue.handle();
@@ -70,13 +92,22 @@ pub fn run(initial: Option<&std::path::Path>) -> Result<(), Box<dyn Error>> {
         WindowDecorations::RequestServer,
         &qh,
     );
-    window.set_app_id("alcard-files");
+
     let theme_source = ConfigSource::from_environment(Overrides::default());
     let prefs = theme_source.startup().0;
     let mut theme = prefs.theme;
-    let mut browser = Browser::new(gio::glib::home_dir(), initial, prefs.locale.resolve())?;
-    browser.storage.enable();
-    window.set_title(browser.tr("Files", "Файлы", "Archivos"));
+    let locale = prefs.locale.resolve();
+    let view = if let Some(request) = request {
+        window.set_app_id("alcard-filechooser");
+        window.set_title(alcard_l10n::tr(locale, "fp.title"));
+        View::Dialog(Box::new(Picker::new(request, locale)?))
+    } else {
+        let mut browser = Browser::new(gio::glib::home_dir(), initial, locale)?;
+        browser.storage.enable();
+        window.set_app_id("alcard-files");
+        window.set_title(browser.tr("Files", "Файлы", "Archivos"));
+        View::Files(Box::new(browser))
+    };
     window.set_maximized();
     window.commit();
     let shm = Shm::bind(&globals, &qh)?;
@@ -95,29 +126,27 @@ pub fn run(initial: Option<&std::path::Path>) -> Result<(), Box<dyn Error>> {
         scale: 1,
         configured: false,
         pending: false,
-        browser,
+        view,
         dirty: true,
     };
     let mut image = Pixmap::new(320, 152).unwrap();
     let mut pads = Gamepads::new();
     let mut theme_check = std::time::Instant::now();
-    while !state.browser.exit {
-        let timeout = if state.browser.sidebar.animation.is_some() {
-            16
-        } else if state.browser.loading()
-            || state.browser.storage.busy()
-            || state.browser.job.is_some()
-            || state.browser.share.is_some()
-            || (state.focused && pads.as_ref().is_some_and(Gamepads::connected))
-        {
-            80
-        } else {
-            500
+    while !state.view.finished() {
+        let timeout = match &state.view {
+            View::Files(b) if b.sidebar.animation.is_some() => 16,
+            View::Files(b)
+                if b.loading() || b.storage.busy() || b.job.is_some() || b.share.is_some() =>
+            {
+                80
+            }
+            _ if state.focused && pads.as_ref().is_some_and(Gamepads::connected) => 80,
+            _ => 500,
         };
         events.dispatch(Duration::from_millis(timeout), &mut state)?;
         if let Some(pads) = &mut pads {
             for key in pads.poll() {
-                if state.focused && !state.browser.editing() {
+                if state.focused && !state.view.editing() {
                     state.input(match key {
                         Input::Soft(PadButton::A) => Key::Soft(0),
                         Input::Soft(PadButton::X) => Key::Soft(1),
@@ -132,7 +161,9 @@ pub fn run(initial: Option<&std::path::Path>) -> Result<(), Box<dyn Error>> {
                 }
             }
         }
-        state.dirty |= state.browser.poll();
+        if let View::Files(b) = &mut state.view {
+            state.dirty |= b.poll();
+        }
         if theme_check.elapsed().as_secs() >= 2 {
             theme_check = std::time::Instant::now();
             if let Ok(prefs) = theme_source.load() {
@@ -143,7 +174,10 @@ pub fn run(initial: Option<&std::path::Path>) -> Result<(), Box<dyn Error>> {
             }
         }
         if state.configured && !state.pending && state.dirty {
-            render::paint(&mut image, &state.browser, &theme);
+            match &state.view {
+                View::Files(b) => render::paint(&mut image, b, &theme),
+                View::Dialog(p) => p.paint(&mut image, &theme),
+            }
             let surface = state.window.wl_surface();
             if state
                 .buffers
@@ -159,6 +193,9 @@ pub fn run(initial: Option<&std::path::Path>) -> Result<(), Box<dyn Error>> {
                 state.dirty = false;
             }
         }
+    }
+    if let View::Dialog(p) = state.view {
+        serde_json::to_writer(std::io::stdout().lock(), &p.selection)?;
     }
     Ok(())
 }
@@ -203,7 +240,10 @@ impl CompositorHandler for Runtime {
 }
 impl WindowHandler for Runtime {
     fn request_close(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &Window) {
-        self.browser.request_close();
+        match &mut self.view {
+            View::Files(b) => b.request_close(),
+            View::Dialog(p) => p.cancel(),
+        }
         self.dirty = true;
     }
     fn configure(
@@ -295,7 +335,7 @@ impl KeyboardHandler for Runtime {
         if !self.focused || self.modifiers.alt || self.modifiers.logo {
             return;
         }
-        let editing = self.browser.editing();
+        let editing = self.view.editing();
         if self.modifiers.ctrl {
             if editing && matches!(e.keysym, Keysym::u | Keysym::U) {
                 self.input(Key::Clear);
@@ -305,7 +345,7 @@ impl KeyboardHandler for Runtime {
         let key = match e.keysym {
             Keysym::Return | Keysym::KP_Enter => Key::Enter,
             Keysym::Escape => Key::Esc,
-            Keysym::BackSpace if editing => Key::Erase,
+            Keysym::BackSpace if editing || matches!(self.view, View::Dialog(_)) => Key::Erase,
             Keysym::BackSpace => Key::Esc,
             Keysym::Delete => Key::Delete,
             Keysym::Home => Key::Home,
@@ -315,6 +355,7 @@ impl KeyboardHandler for Runtime {
             Keysym::Left => Key::Left,
             Keysym::Right => Key::Right,
             Keysym::Tab | Keysym::F3 if !editing => Key::Soft(3),
+            Keysym::F2 if !editing && matches!(self.view, View::Dialog(_)) => Key::Soft(2),
             Keysym::space if !editing => Key::Soft(1),
             _ if !editing => match e.raw_code {
                 5..=9 => Key::Soft((e.raw_code - 5) as usize),
@@ -343,7 +384,7 @@ impl KeyboardHandler for Runtime {
         s: u32,
         e: KeyEvent,
     ) {
-        let repeats = self.browser.editing()
+        let repeats = self.view.editing()
             || matches!(e.keysym, Keysym::Up | Keysym::Down)
             || matches!(e.raw_code, 33 | 45);
         if repeats && !matches!(e.keysym, Keysym::Return | Keysym::KP_Enter | Keysym::Escape) {
@@ -388,7 +429,13 @@ delegate_registry!(Runtime);
 
 impl Runtime {
     fn input(&mut self, key: Key) {
-        self.browser.input(key);
+        if self.view.finished() {
+            return;
+        }
+        match &mut self.view {
+            View::Files(b) => b.input(key),
+            View::Dialog(p) => p.input(key),
+        }
         self.dirty = true;
     }
 }

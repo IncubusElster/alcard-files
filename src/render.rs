@@ -15,7 +15,7 @@ pub fn lines(text: &str) -> Vec<String> {
         })
         .collect()
 }
-fn tail(text: &str, n: usize) -> String {
+pub(crate) fn tail(text: &str, n: usize) -> String {
     let len = text.chars().count();
     if len <= n {
         text.into()
@@ -33,8 +33,14 @@ pub(crate) fn clip(text: &str, n: usize) -> String {
         )
     }
 }
-fn rows<F>(image: &mut Pixmap, t: &Theme, count: usize, index: usize, bottom: i32, mut draw: F)
-where
+pub(crate) fn rows<F>(
+    image: &mut Pixmap,
+    t: &Theme,
+    count: usize,
+    index: usize,
+    bottom: i32,
+    mut draw: F,
+) where
     F: FnMut(&mut Pixmap, usize, i32),
 {
     let visible = ((bottom - 32) / 13).max(1) as usize;
@@ -151,13 +157,7 @@ pub fn paint(image: &mut Pixmap, b: &Browser, t: &Theme) {
                         );
                     }
                     let x = if p.multi { 18 } else { 5 };
-                    if e.folder {
-                        chrome::rounded(img, (x, y + 2, 12, 8), 1, t.accent);
-                        chrome::rounded(img, (x, y, 6, 4), 1, t.accent);
-                    } else {
-                        chrome::rounded(img, (x + 2, y, 8, 10), 1, t.muted);
-                        chrome::rounded(img, (x + 3, y + 3, 6, 1), 0, t.background);
-                    }
+                    entry_icon(img, t, x, y, e.folder);
                     if e.link {
                         font::text(img, x + 6, y + 2, "↗", t.text, 1);
                     }
@@ -343,5 +343,15 @@ impl Browser {
             l.text("Refresh", "Обнов.", "Recarg."),
             l.text("Back", "Назад", "Atrás"),
         ]
+    }
+}
+
+pub(crate) fn entry_icon(img: &mut Pixmap, t: &Theme, x: i32, y: i32, folder: bool) {
+    if folder {
+        chrome::rounded(img, (x, y + 2, 12, 8), 1, t.accent);
+        chrome::rounded(img, (x, y, 6, 4), 1, t.accent);
+    } else {
+        chrome::rounded(img, (x + 2, y, 8, 10), 1, t.muted);
+        chrome::rounded(img, (x + 3, y + 3, 6, 1), 0, t.background);
     }
 }

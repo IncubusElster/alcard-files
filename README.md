@@ -18,6 +18,10 @@ The context menu offers places, properties, create folder, rename, copy, cut, Tr
 
 Opening ordinary documents uses the desktop MIME handler. Open With lists registered applications for the selected type. Opening a local Flatpak bundle, reference or repository asks before handing the file to the Store desktop entry (`alcard-store.desktop`). If it is unavailable, Files explains this and returns to the panel.
 
+## File chooser
+
+The Alcard session portal starts a separate Wayland window with `alcard-files --portal-dialog-v1`. This private mode reads one JSON request on stdin and writes a JSON array of byte paths or `null` on stdout. The document portal grants access. This view has no file manager actions, application launcher or storage monitor. Use **7** for live search, **5** to mark multiple items when allowed, **6** to select a folder, accept marked items or edit a save name, and **8** to cancel. Enter and Esc accept and dismiss text input. Overwriting a file and accepting a batch both require confirmation.
+
 ## Places and removable devices
 
 Press **Left / Z** on Panel 1 or choose **Places** from either panel. Up and Down select a row. Right / C or Esc closes the drawer. Use **4** to open, **5** for actions, **6** to mount or unmount and **7** to refresh. Device properties include space when reported by the backend. Eject affects the entire drive and needs confirmation. Close files and retry if it is busy.

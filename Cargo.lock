@@ -21,6 +21,8 @@ dependencies = [
  "alcard-ui",
  "gio",
  "rustix",
+ "serde",
+ "serde_json",
  "smithay-client-toolkit",
  "tempfile",
  "tiny-skia",
